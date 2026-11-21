@@ -3033,4 +3033,134 @@ or write it in full.
 
 These are extensions iecf could offer and does not yet: the standard's
 behaviour stays the default, and each would be switched on by name as
-those above are. None is proposed today.
+those above are. None of them is accepted by `--extension` today.
+
+### query-interface: __QUERYINTERFACE and __QUERYPOINTER, an interface cast tested as it is made
+
+**The standard.** An interface is converted to another by the
+assignment attempt, `b ?= a` (Ed.3 6.6.6.7): `b` is the instance as
+the other interface if it implements it, NULL if not, tested after
+with `b <> NULL`. `__QUERYINTERFACE(a, b)` is a call of an undeclared
+name, and its two leading underscores are no name's (Ed.3 6.1.2):
+[E0005](errors/E0005.md), [E0010](errors/E0010.md). So is the base
+`__SYSTEM.IQueryInterface` ([E0011](errors/E0011.md)).
+
+**The extension, as proposed.** `__QUERYINTERFACE(a, b)`, `a` an
+interface or an instance and `b` an interface variable, is `b ?= a`
+with its test: a BOOL, TRUE when the instance implements `b`'s
+interface, and `b` NULL when it does not. `__SYSTEM.IQueryInterface`
+is a base interface with no methods, which an interface may EXTEND and
+which changes nothing. `__QUERYPOINTER(a, p)` gives `p` the instance's
+address; iecf's pointers point to data only, never to an instance
+(the pointers extension), so it would stay refused.
+
+**Vendors.** CODESYS and TwinCAT write `__QUERYINTERFACE(<ITF_Source>,
+<ITF_Dest>)`, a BOOL; both interfaces must derive from
+`__SYSTEM.IQueryInterface`, which "is implicitly available and requires
+no library"; their examples show `ITF_Dest` 0 after a failed cast
+([CODESYS](https://content.helpme-codesys.com/en/CODESYS%20Development%20System/_cds_operator_queryinterface.html),
+[TwinCAT](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/2529176459.html)).
+`__QUERYPOINTER(<ITF_Source>, <Pointer_Dest>)` is the same with an
+untyped pointer
+([CODESYS](https://content.helpme-codesys.com/en/CODESYS%20Development%20System/_cds_operator_querypointer.html)).
+
+**Why.** TcOpen, a TwinCAT 3 framework, calls `__QUERYINTERFACE` 23
+times in 18 files, each `IF __QUERYINTERFACE(THIS^.Parent, _drive)
+THEN ...`, and 7 of its interfaces extend `__SYSTEM.IQueryInterface`;
+it calls `__QUERYPOINTER` 6 times.
+
+**To make a program portable.** Write `b ?= a;` and test `b <> NULL`;
+drop `EXTENDS __SYSTEM.IQueryInterface`.
+
+### var-info: __VARINFO, a variable's name, type class and size, known as it is compiled
+
+**The standard.** No such operator: `__VARINFO(x)` is
+[E0005](errors/E0005.md) and [E0010](errors/E0010.md), and
+`__SYSTEM.VAR_INFO` no type ([E0011](errors/E0011.md)).
+
+**The extension, as proposed.** `__VARINFO(x)` of a variable, an
+element or a field gives a `__SYSTEM.VAR_INFO`, every field of it known
+as the program is compiled: `Symbol` the name as declared (an in-out's
+its own name, not that of what it is bound to), `TypeClass` and
+`TypeName` its type's (`__SYSTEM.TYPE_CLASS`, any-input), `BitSize`,
+and for an array `NumElements`, `BaseTypeClass` and `ElemBitSize`.
+`Comment` is the declaration's comment where it has one. The fields that
+are addresses (`ByteAddress`, `ByteOffset`, `BitAddress`, `Area`) are
+the platform's, which iecf's output does not fix (docs/c-output.md):
+0, or refused where the program reads them.
+
+**Vendors.** CODESYS and TwinCAT give the same structure: ByteAddress,
+ByteOffset, Area, BitNr, BitSize, BitAddress, TypeClass, TypeName
+(STRING(79)), NumElements, BaseTypeClass, ElemBitSize, MemoryArea,
+Symbol (STRING(39), the variable's name) and Comment
+([CODESYS](https://content.helpme-codesys.com/en/CODESYS%20Development%20System/_cds_operator_varinfo.html),
+[TwinCAT](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/3527777675.html)).
+
+**Why.** TcOpen calls `__VARINFO` 309 times in 64 files, and reads
+`.Symbol` 311 times - 191 of them to name an in-out not bound, in its
+"Invalid reference" message - and `.TypeClass` 63 times; no other field.
+
+**To make a program portable.** Write the name as a string where it is
+needed.
+
+### memory-functions: MEMCPY, MEMMOVE, MEMSET and MEMCMP, bytes copied, set and compared through pointers
+
+**The standard.** No such functions ([E0010](errors/E0010.md)). The
+pointers extension gives `ADR` and `SIZEOF`, and no way to copy a block
+of bytes but element by element.
+
+**The extension, as proposed.** Under the pointers extension (which it
+needs), TwinCAT's four, with their names and parameters:
+`MEMCPY(destAddr, srcAddr, n)`, `MEMMOVE` the same, `MEMSET(destAddr,
+fillByte, n)`, each a UDINT, `n`, or 0 for a NULL address or `n` 0;
+`MEMCMP(pBuf1, pBuf2, n)`, a DINT, -1, 0 or 1. Each byte is checked as
+a pointer's access is: `n` bytes past the variable a pointer is into is
+IECF_FAULT_INDEX, before anything is written, so no copy ever reaches
+outside its variables. MEMCPY's areas overlapping, undefined in
+TwinCAT, are copied as MEMMOVE's.
+
+**Vendors.** TwinCAT's Tc2_System library: MEMCPY, MEMMOVE and MEMSET
+return UDINT, 0 for a bad parameter (a NULL address, `n` 0) and `n`
+else; MEMCPY's overlapping areas are undefined, MEMMOVE's allowed;
+MEMCMP returns -1, 0 or 1, 16#FF for a bad parameter
+([MEMCPY](https://infosys.beckhoff.com/content/1033/tcplclib_tc2_system/31041163.html),
+[MEMCMP](https://infosys.beckhoff.com/content/1033/tcplclib_tc2_system/31039627.html)).
+CODESYS's are in libraries of other names and signatures:
+MemoryUtils' `MemCpy`, `MemSet`, `MemCmp` (a BOOL) and CAA Memory's
+`MemMove`
+([MemCmp](https://content.helpme-codesys.com/en/libs/MemoryUtils/Current/MemoryUtils/Functions/MemCmp.html)).
+
+**Why.** TcOpen calls MEMCPY 27 times and MEMSET 12, in 9 files, each
+given `ADR(...)` and `SIZEOF(...)`.
+
+**To make a program portable.** Copy element by element, or assign the
+whole array or structure where both are of one type.
+
+### bit-members: BIT, a structure's or block's member of one bit, packed into bytes
+
+**The standard.** No type BIT ([E0011](errors/E0011.md)); a single bit
+is a BOOL, or a bit of a bit string (`w.3`, Ed.3 Table 17).
+
+**The extension, as proposed.** `x : BIT` as a member of a STRUCT or a
+variable of a FUNCTION_BLOCK, read and written as a BOOL. Consecutive
+BIT members share bytes, as the vendors pack them, which changes a
+structure's size and layout (docs/c-output.md, symbol table): each a
+C bit-field, or a bit of a byte the generator reads and writes.
+Refused, as the vendors refuse them: BIT elsewhere (a variable of a
+FUNCTION or PROGRAM, an input of a function), an array of BIT, a
+reference or pointer to one, and `ADR` of one.
+
+**Vendors.** CODESYS: BIT is "valid only in structures for the
+declaration of structure members or in a function block for the
+declaration of variables", BIT variables declared one after another
+"bundled in bytes"; "References and pointers to BIT variables are
+invalid declarations, as are array components with the base type BIT"
+([CODESYS](https://content.helpme-codesys.com/en/CODESYS%20Development%20System/_cds_datatype_bit.html)).
+TwinCAT the same
+([TwinCAT](https://infosys.beckhoff.com/content/1033/tc3_plc_intro/2529442699.html)).
+Neither documents the order of the bits within a byte.
+
+**Why.** TcOpen declares 9 BIT members, in 2 files.
+
+**To make a program portable.** Declare BOOL members, or one BYTE and
+its bits (`b.0`, `b.1`).
