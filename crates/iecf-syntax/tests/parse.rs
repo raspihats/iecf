@@ -470,3 +470,39 @@ fn a_case_has_a_selection() {
                 CASE i OF 1: ; ELSE ; END_CASE;\nEND_PROGRAM\n";
     assert_eq!(diags(text), vec![("E0005", 3), ("E0005", 4)]);
 }
+
+/// Text nested without limit is refused, not parsed: every pass after
+/// this one walks the tree by recursion, so a tree as deep as the text
+/// wants is a stack overflow - an abort, not an error. Each of these was
+/// one, at a hundred thousand levels; a chain of operators is as deep as
+/// it is long, and counts the same.
+#[test]
+fn nesting_has_a_limit() {
+    let head = "PROGRAM p VAR x : DINT; b : BOOL; a : ARRAY[0..1] OF DINT; END_VAR ";
+    type Shape = (&'static str, fn(usize) -> String);
+    let shapes: [Shape; 8] = [
+        ("parentheses", |n| format!("x := {}1{};", "(".repeat(n), ")".repeat(n))),
+        ("signs", |n| format!("x := {}1;", "-".repeat(n))),
+        ("NOT", |n| format!("b := {}b;", "NOT ".repeat(n))),
+        ("indexes", |n| format!("x := {}0{};", "a[".repeat(n), "]".repeat(n))),
+        ("IF", |n| format!("{}x := 1;{}", "IF b THEN ".repeat(n), " END_IF;".repeat(n))),
+        ("a chain", |n| format!("x := {};", vec!["1"; n].join("+"))),
+        ("members", |n| format!("x := x{};", ".y".repeat(n))),
+        ("both", |n| format!("x := {}1{};", "(1+1+".repeat(n), ")".repeat(n))),
+    ];
+    for (what, body) in shapes {
+        let deep = |n: usize| {
+            let text = format!("{head}{} END_PROGRAM", body(n));
+            let parsed = iecf_syntax::parse(FileId(0), &text);
+            let said = parsed.diagnostics.iter().filter(|d| d.message.contains("nested too deeply")).count();
+            // ...and of what was cut short there, nothing.
+            assert!(parsed.diagnostics.len() <= said, "{what} {n}: {:#?}", parsed.diagnostics);
+            said
+        };
+        assert_eq!(deep(40), 0, "{what}: forty levels is a program, and more than any has");
+        assert_eq!(deep(100_000), 1, "{what}: said once, and nothing after it");
+    }
+    let text = format!("PROGRAM p VAR t : {}INT; END_VAR END_PROGRAM", "ARRAY[0..1] OF ".repeat(100_000));
+    let parsed = iecf_syntax::parse(FileId(0), &text);
+    assert_eq!(parsed.diagnostics.iter().filter(|d| d.message.contains("nested too deeply")).count(), 1);
+}

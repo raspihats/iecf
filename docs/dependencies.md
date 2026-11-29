@@ -120,6 +120,19 @@ express one. `--extension recursion` allows it, each call counted
 against a depth limit, past which a fault stops the task
 (docs/extensions.md).
 
+## Nesting has a limit: 200 levels
+
+Ed.3 names no depth a program may be nested to; iecf reads 200 levels and
+refuses more with E0005. A level is a statement inside a statement, a
+parenthesis, a sign or NOT, an index or a member, an array of arrays -
+and each operator of a chain, which is a tree as deep as it is long:
+`a + b + ... ` takes 200 operands. Every pass over a program walks it by
+recursion, so text nested without limit ended the compiler - a stack
+overflow, which is an abort and not an error, and in a browser a module
+that answered nothing more until its page was loaded again. No program
+written by a person comes near it; one written by a program can split a
+long chain over a variable.
+
 ## SINGLE and an INTERVAL that is a variable (Ed.3 6.8.2)
 
 A TASK's SINGLE and INTERVAL are a Data_Source: a constant, a global or

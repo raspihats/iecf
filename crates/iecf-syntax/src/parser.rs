@@ -42,6 +42,8 @@ pub fn parse(file: FileId, text: &str) -> Parse {
         properties: Vec::new(),
         stop_words: Vec::new(),
         fb_args: None,
+        depth: 0,
+        too_deep: None,
     };
     let mut unit = p.source_unit();
     unit.keyword_names = keyword_names;
@@ -50,6 +52,10 @@ pub fn parse(file: FileId, text: &str) -> Parse {
     unit.empty_arguments = std::mem::take(&mut p.empty_args);
     unit.stray_semicolons = std::mem::take(&mut p.stray_semis);
     unit.properties = std::mem::take(&mut p.properties);
+    if let Some((said, before)) = p.too_deep.take() {
+        p.diags.truncate(before);
+        p.diags.push(said);
+    }
     diagnostics.append(&mut p.diags);
     diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
     Parse { unit, diagnostics }
@@ -119,7 +125,22 @@ struct Parser<'a> {
     /// Words, not keywords, that end a statement list here (END_GET,
     /// END_SET in a property).
     stop_words: Vec<&'static str>,
+    /// How deep the tree being built is here: the constructs open around
+    /// this place, and the operators of the chains they are in.
+    depth: u32,
+    /// MAX_DEPTH was passed: said once, and the rest of the text is not
+    /// read. What it says, and how many diagnostics there were before it:
+    /// those after are of constructs cut short here, and are dropped.
+    too_deep: Option<(Diagnostic, usize)>,
 }
+
+/// The deepest tree the parser builds. Every pass after it walks the tree
+/// by recursion - the checker, the generator, the tree's own drop - so
+/// text nested without limit is a stack overflow: an abort no caller can
+/// catch, on a server, and a module that answers nothing more until the
+/// page is loaded again, in a browser. A few kilobytes of `(` did it. No
+/// program written by a person is a tenth this deep.
+const MAX_DEPTH: u32 = 200;
 
 /// Every name `from` in `body`, a property's in its getter, made `to`.
 fn rename_in(body: &mut [Stmt], from: &str, to: &str) {
@@ -387,7 +408,31 @@ impl Parser<'_> {
     }
 
     /// E0005 at the current token, unless this token already has an error.
+    /// One level deeper: true, or false past MAX_DEPTH - said once, with
+    /// the cursor put at the end of the text, so every construct open
+    /// around this place ends where it stands and nothing after is read.
+    /// The caller puts `depth` back as it leaves.
+    fn enter(&mut self) -> bool {
+        self.depth += 1;
+        if self.depth <= MAX_DEPTH {
+            return true;
+        }
+        if self.too_deep.is_none() {
+            let said = Diagnostic::new(
+                Code::UnexpectedToken,
+                self.tok().span,
+                format!("nested too deeply: more than {MAX_DEPTH} levels of statements, operators and parentheses"),
+            );
+            self.too_deep = Some((said, self.diags.len()));
+        }
+        self.pos = self.toks.len() - 1;
+        false
+    }
+
     fn error_here(&mut self, message: String) {
+        if self.too_deep.is_some() {
+            return; // what follows is the end of the text, met early
+        }
         if self.last_error_at == Some(self.pos) {
             return;
         }
@@ -451,6 +496,9 @@ impl Parser<'_> {
     }
 
     fn error_at(&mut self, span: Span, message: String) {
+        if self.too_deep.is_some() {
+            return;
+        }
         self.last_error_at = Some(self.pos);
         self.diags.push(Diagnostic::new(Code::UnexpectedToken, span, message));
     }
@@ -1228,6 +1276,16 @@ impl Parser<'_> {
 
     fn type_spec(&mut self) -> TypeSpec {
         let start = self.start();
+        if !self.enter() {
+            self.depth -= 1;
+            return TypeSpec::Named(Ident { text: String::new(), span: Span::new(self.file, start, start) });
+        }
+        let spec = self.type_spec_in(start);
+        self.depth -= 1;
+        spec
+    }
+
+    fn type_spec_in(&mut self, start: u32) -> TypeSpec {
         match self.kind() {
             TokenKind::Kw(Kw::Array) => {
                 self.bump();
@@ -1710,6 +1768,12 @@ impl Parser<'_> {
     }
 
     fn stmt(&mut self) -> Option<Stmt> {
+        let stmt = if self.enter() { self.stmt_in() } else { None };
+        self.depth -= 1;
+        stmt
+    }
+
+    fn stmt_in(&mut self) -> Option<Stmt> {
         if !self.can_start_stmt() {
             self.expected("a statement");
             self.skip_until_semi_or(&[]);
@@ -1969,9 +2033,20 @@ impl Parser<'_> {
     }
 
     fn binary(&mut self, min: u8) -> Expr {
+        let depth = self.depth;
+        let lhs = self.binary_in(min);
+        self.depth = depth;
+        lhs
+    }
+
+    fn binary_in(&mut self, min: u8) -> Expr {
         let mut lhs = self.unary();
         while let Some((op, prec)) = binary_op(self.kind()).or_else(|| self.short_circuit_op()) {
             if prec < min {
+                break;
+            }
+            // `a + b + c` is a tree as deep as it is long.
+            if !self.enter() {
                 break;
             }
             self.bump();
@@ -1983,6 +2058,16 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Expr {
+        let e = if self.enter() {
+            self.unary_in()
+        } else {
+            Expr { kind: ExprKind::Error, span: Span::new(self.file, self.last_end, self.last_end) }
+        };
+        self.depth -= 1;
+        e
+    }
+
+    fn unary_in(&mut self) -> Expr {
         let op = match self.kind() {
             TokenKind::Minus => UnaryOp::Neg,
             TokenKind::Plus => UnaryOp::Plus,
@@ -1996,12 +2081,25 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self) -> Expr {
+        let depth = self.depth;
+        let e = self.postfix_in();
+        self.depth = depth;
+        e
+    }
+
+    fn postfix_in(&mut self) -> Expr {
         let start = self.start();
         let mut e = self.primary();
         if !matches!(e.kind, ExprKind::Name(_) | ExprKind::DirectAddress(_) | ExprKind::Paren(_)) {
             return e;
         }
         loop {
+            // `a.b.c` and `a[1][2]` are as deep as they are long, too.
+            if !matches!(self.kind(), TokenKind::Dot | TokenKind::LBracket | TokenKind::LParen | TokenKind::Caret)
+                || !self.enter()
+            {
+                return e;
+            }
             match self.kind() {
                 TokenKind::Dot => {
                     self.bump();
