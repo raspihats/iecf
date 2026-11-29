@@ -420,10 +420,10 @@ mod tests {
         assert_eq!(String.conversion_to(Wstring), Conversion::Explicit);
         for a in ALL {
             for b in ALL {
-                if a.conversion_to(b) == Conversion::Implicit {
-                    if let (Some((alo, ahi)), Some((blo, bhi))) = (a.int_range(), b.int_range()) {
-                        assert!(blo <= alo && ahi <= bhi, "{} to {} is implicit but narrows", a.name(), b.name());
-                    }
+                if a.conversion_to(b) == Conversion::Implicit
+                    && let (Some((alo, ahi)), Some((blo, bhi))) = (a.int_range(), b.int_range())
+                {
+                    assert!(blo <= alo && ahi <= bhi, "{} to {} is implicit but narrows", a.name(), b.name());
                 }
             }
         }

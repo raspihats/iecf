@@ -404,10 +404,10 @@ fn conversion_sig(upper: &str) -> Option<Sig> {
             if let (Some(s), Some(d)) = (src.strip_suffix("_BCD").and_then(bcd_bits), int_target(dst)) {
                 return conv(Kind::Ty(s), d);
             }
-            if let (Some(s), Some(d)) = (type_named(src), dst.strip_prefix("BCD_").and_then(bcd_bits)) {
-                if s.is_int() {
-                    return conv(Kind::Ty(s), d);
-                }
+            if let (Some(s), Some(d)) = (type_named(src), dst.strip_prefix("BCD_").and_then(bcd_bits))
+                && s.is_int()
+            {
+                return conv(Kind::Ty(s), d);
             }
             if let (Some(s), Some(d)) = (type_named(src), type_named(dst)) {
                 return conv(Kind::Ty(s), d);

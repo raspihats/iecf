@@ -166,10 +166,10 @@ fn run(args: Vec<String>) -> Result<bool, String> {
                     }
                 }
             }
-            if let Some(p) = pending.iter().find(|p| !cases.iter().any(|c| &&c.name == p)) {
-                if opts.cases.is_empty() {
-                    return Err(format!("iecf-pending names {p}, which is not a case"));
-                }
+            if let Some(p) = pending.iter().find(|p| !cases.iter().any(|c| &&c.name == p))
+                && opts.cases.is_empty()
+            {
+                return Err(format!("iecf-pending names {p}, which is not a case"));
             }
             Ok(ok)
         }
