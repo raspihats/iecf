@@ -98,6 +98,13 @@ iecf.check([{ name: "main.st", text }]);
 
 The diagnostics are those `iecf check --format json` gives.
 
+A check that does not end leaves the module as it was before it: one
+refused part-way (an extension it does not have, a file that is not
+UTF-8) throws and keeps none of the files it was given, and should the
+module itself stop on a text, `check` throws `iecf: the checker stopped
+on this text` and `iecf.js` starts a new instance of it, so the next
+check is answered.
+
 `iecf.version` is what `iecf --version` says: the version and the
 commit both were built from, `0.0.1+3f2a9c1d0b7e` (`.dirty.` and a hash
 of the changes not committed, if any). A platform that checks in the
