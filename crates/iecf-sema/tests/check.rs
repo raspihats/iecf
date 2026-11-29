@@ -180,6 +180,25 @@ fn e0020_literal_ranges() {
     );
 }
 
+/// A literal in a base that does not exist is the lexer's E0004 - and the
+/// check goes on over it, where its value is asked for: `1#0` reached
+/// `from_str_radix`, which panics on a radix outside 2..=36.
+#[test]
+fn a_literal_in_a_base_that_does_not_exist_has_no_value() {
+    for lit in ["1#0", "0#1", "37#1", "100#1", "4294967296#1", "INT#37#1"] {
+        for text in [
+            format!("PROGRAM p VAR x : DINT; END_VAR x := {lit}; END_PROGRAM"),
+            format!("PROGRAM p VAR a : ARRAY[0..{lit}] OF INT; END_VAR END_PROGRAM"),
+            format!("PROGRAM p VAR w : WORD; b : BOOL; END_VAR b := w.{lit}; END_PROGRAM"),
+            format!("PROGRAM p VAR x : DINT; END_VAR CASE x OF {lit}: x := 0; END_CASE END_PROGRAM"),
+        ] {
+            let parsed = iecf_syntax::parse(FileId(0), &text);
+            assert!(parsed.diagnostics.iter().any(|d| d.code.id() == "E0004"), "{text}: {:#?}", parsed.diagnostics);
+            let _ = iecf_sema::check(&[&parsed.unit]);
+        }
+    }
+}
+
 /// Ed.3 7.3.3.4.2: the control variable, initial value and final value
 /// "shall not be altered by any of the repeated statements".
 #[test]

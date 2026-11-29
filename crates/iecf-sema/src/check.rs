@@ -9606,7 +9606,9 @@ impl<'a> Checker<'a> {
 fn literal_int(l: &Literal) -> Option<i128> {
     let text = l.text.replace('_', "");
     if let Some((base, digits)) = text.split_once('#') {
-        let radix = base.parse::<u32>().ok()?;
+        // `from_str_radix` panics on a radix outside 2..=36: `1#0` has no
+        // value, and E0004 says the base does not exist.
+        let radix = base.parse::<u32>().ok().filter(|r| (2..=36).contains(r))?;
         return i128::from_str_radix(digits, radix).ok();
     }
     text.parse::<i128>().ok()

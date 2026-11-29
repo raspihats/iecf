@@ -184,7 +184,10 @@ fn int_signed(e: &Expr) -> Option<i64> {
         ExprKind::Literal(l) if l.kind == LiteralKind::Int && l.type_prefix.is_none() => {
             let text = l.text.replace('_', "");
             let v = match text.split_once('#') {
-                Some((base, digits)) => i64::from_str_radix(digits, base.parse().ok()?).ok()?,
+                Some((base, digits)) => {
+                    // A radix outside 2..=36 would panic; the check refuses the base.
+                    i64::from_str_radix(digits, base.parse().ok().filter(|r| (2..=36).contains(r))?).ok()?
+                }
                 None => text.parse().ok()?,
             };
             Some(if l.negative { -v } else { v })

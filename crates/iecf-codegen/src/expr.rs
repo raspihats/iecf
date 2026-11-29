@@ -19,7 +19,8 @@ fn literal_int(l: &Literal) -> Option<i128> {
     let text = l.text.replace('_', "");
     let text = text.rsplit_once('#').filter(|(b, _)| b.parse::<u32>().is_err()).map_or(text.as_str(), |(_, v)| v);
     let v = if let Some((base, digits)) = text.split_once('#') {
-        i128::from_str_radix(digits, base.parse().ok()?).ok()?
+        // A radix outside 2..=36 would panic; the check refuses the base.
+        i128::from_str_radix(digits, base.parse().ok().filter(|r| (2..=36).contains(r))?).ok()?
     } else {
         match text.to_ascii_uppercase().as_str() {
             "TRUE" => 1,
