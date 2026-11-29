@@ -4195,16 +4195,27 @@ fn name_unused(c: &str, start: &str) -> String {
         let Some(i) = head.rfind(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')) else { continue };
         names.push(&head[i + 1..]);
     }
+    // Used: named anywhere but on its own prototype and definition. ONE
+    // PASS over the text, each line's words looked up among the names:
+    // every name was looked for in every line until 2026-11-29, which is
+    // the number of blocks squared - two thousand of them took 40 s.
+    let wanted: std::collections::HashSet<&str> = names.iter().copied().collect();
+    let mut used: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for l in c.lines() {
+        let own = l.starts_with("static ");
+        for w in l.split(|ch: char| !(ch.is_ascii() && word(ch as u8))).filter(|w| !w.is_empty()) {
+            if let Some(n) = wanted.get(w)
+                && !used.contains(n)
+                && !(own && l.contains(&format!(" {n}(")))
+            {
+                used.insert(n);
+            }
+        }
+    }
     let mut lines = String::new();
     for n in names {
-        // Used: named anywhere but on its own prototype and definition.
-        let used = c.lines().filter(|l| !(l.starts_with("static ") && l.contains(&format!(" {n}(")))).any(|l| {
-            l.match_indices(n).any(|(i, _)| {
-                let b = l.as_bytes();
-                (i == 0 || !word(b[i - 1])) && b.get(i + n.len()).is_none_or(|x| !word(*x))
-            })
-        });
-        if !used && !start.contains(&format!(" {n}(")) {
+        // A line with no name before its `(` gives none to say this of.
+        if !n.is_empty() && !used.contains(n) && !start.contains(&format!(" {n}(")) {
             let _ = writeln!(lines, "    (void){n};");
         }
     }

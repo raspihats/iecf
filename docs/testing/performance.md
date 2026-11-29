@@ -358,6 +358,16 @@ The same diagnostics, byte for byte. Prokop's Workbench runs iecf's
 checker as one types: a project the size of TcOpen is checked in well
 under a second now.
 
+A project of many blocks was slower than its size, by the square of
+their number: for each static function of the C written, the generator
+read the whole C again to see whether anything named it. One pass over
+the text now, the same C byte for byte - on the harness's cases, the
+benchmarks and the corpus, 168 programs - and on this PC (2026-11-29):
+
+| | before | after |
+|---|---|---|
+| 2,000 function blocks, each called once, `iecf check` | 28.2 s | 0.9 s |
+
 ## What made it faster
 
 Each a commit of its own, its C's traces unchanged:
