@@ -506,3 +506,13 @@ fn nesting_has_a_limit() {
     let parsed = iecf_syntax::parse(FileId(0), &text);
     assert_eq!(parsed.diagnostics.iter().filter(|d| d.message.contains("nested too deeply")).count(), 1);
 }
+
+/// A byte order mark before the text is not part of it.
+#[test]
+fn a_byte_order_mark_is_not_text() {
+    let text = "\u{FEFF}PROGRAM p\nVAR a : INT; END_VAR\na := 1;\nEND_PROGRAM\n";
+    let unit = ok(text);
+    assert_eq!(unit.items.len(), 1);
+    // ...and only at the start: anywhere else it is a character with no place.
+    assert_eq!(diags("PROGRAM p\n\u{FEFF}END_PROGRAM\n")[0], ("E0001", 2));
+}

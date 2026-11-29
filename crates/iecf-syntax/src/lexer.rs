@@ -7,7 +7,12 @@ use iecf_diagnostics::{Code, Diagnostic, FileId, Span};
 
 /// The tokens of `text`, ending with one `Eof`, and the lexical errors.
 pub fn lex(file: FileId, text: &str) -> (Vec<Token>, Vec<Diagnostic>) {
-    let mut lx = Lexer { file, src: text.as_bytes(), pos: 0, tokens: Vec::new(), diags: Vec::new() };
+    // A UTF-8 byte order mark is not text: a file saved by a Windows
+    // editor, or exported from TwinCAT or CODESYS, often begins with one,
+    // and it read as E0001 at 1:1 with an E0005 after it. Offsets stay
+    // those of the text as given.
+    let pos = if text.starts_with('\u{FEFF}') { '\u{FEFF}'.len_utf8() } else { 0 };
+    let mut lx = Lexer { file, src: text.as_bytes(), pos, tokens: Vec::new(), diags: Vec::new() };
     lx.run();
     (lx.tokens, lx.diags)
 }
