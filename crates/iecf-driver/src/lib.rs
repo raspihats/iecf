@@ -44,20 +44,92 @@ impl Report {
 /// What only the generator finds - a constant expression's value that
 /// its type does not hold, a part of the language not compiled yet - is
 /// said too, the C written in memory and dropped: `iecf check` and the
-/// browser's check say what `iecf build` would. Only for a project with
-/// a CONFIGURATION, which says what is generated; files without one, a
-/// library's, are checked, not generated.
+/// browser's check say what `iecf build` would.
+///
+/// A CONFIGURATION says what is generated. Files without one - a
+/// library's, or a program being written before its configuration is -
+/// are read as if one ran every PROGRAM and held one of every
+/// FUNCTION_BLOCK and CLASS (`unconfigured`), for the values only.
 pub fn check<N, T>(files: impl IntoIterator<Item = (N, T)>, options: &Options) -> Report
 where
     N: Into<String>,
     T: Into<String>,
 {
-    let (mut report, units, types) = front(files, options);
+    let files: Vec<(String, String)> = files.into_iter().map(|(n, t)| (n.into(), t.into())).collect();
+    let (mut report, units, types) = front(files.iter().cloned(), options);
+    if report.has_errors() {
+        return report;
+    }
     let configured = units.iter().flat_map(|u| &u.items).any(|i| matches!(i, iecf_syntax::ast::Item::Configuration(_)));
-    if configured && !report.has_errors() {
+    if configured {
         let _ = generate(&mut report, &units, &types, options);
+    } else {
+        unconfigured(&mut report, &units, files, options);
     }
     report
+}
+
+/// The file `unconfigured` adds, and the names in it: none a project has.
+const STAND_IN: &str = "<iecf: every POU>";
+
+/// The values the generator would refuse in a project with no
+/// CONFIGURATION: `VAR CONSTANT k : INT := DINT_TO_INT(70000);` in a lone
+/// PROGRAM passed `iecf check` and was E0020 the day a configuration
+/// was written for it (2026-11-29). A configuration is written here for
+/// the check - every PROGRAM run, one of every FUNCTION_BLOCK and CLASS
+/// that can be held - and what the generator says of the project's own
+/// files is kept, where it is about a value (E0020, E0032): what it does
+/// not compile yet is said when a configuration asks for it. A FUNCTION
+/// nothing calls is still not read. If the stand-in does not check
+/// itself - a name it cannot give, a type it cannot hold - nothing is
+/// added: this must not make an error of a project that has none.
+fn unconfigured(
+    report: &mut Report,
+    units: &[iecf_syntax::ast::SourceUnit],
+    mut files: Vec<(String, String)>,
+    options: &Options,
+) {
+    use iecf_syntax::ast::{Item, PouKind};
+    let mut programs = Vec::new();
+    let mut held = Vec::new();
+    for item in units.iter().flat_map(|u| &u.items) {
+        let Item::Pou(p) = item else { continue };
+        // An element of a namespace is `A__B` by now (namespaces.rs), a
+        // name no source may have: written as it was, `A.B`.
+        let name = p.name.text.replace("__", ".");
+        match p.kind {
+            PouKind::Program => programs.push(name),
+            PouKind::FunctionBlock | PouKind::Class if p.specs.abstract_.is_none() => held.push(name),
+            _ => {}
+        }
+    }
+    if programs.is_empty() && held.is_empty() {
+        return;
+    }
+    let mut text = String::from("PROGRAM IecfEveryPouZq\nVAR\n");
+    for (i, name) in held.iter().enumerate() {
+        text.push_str(&format!("  h{i} : {name};\n"));
+    }
+    text.push_str("END_VAR\nEND_PROGRAM\nCONFIGURATION IecfEveryPouZc\nRESOURCE IecfZr ON x\n");
+    text.push_str("TASK IecfZt(INTERVAL := T#10ms, PRIORITY := 1);\n");
+    for (i, name) in programs.iter().enumerate() {
+        text.push_str(&format!("PROGRAM p{i} WITH IecfZt : {name};\n"));
+    }
+    text.push_str("PROGRAM pz WITH IecfZt : IecfEveryPouZq;\nEND_RESOURCE\nEND_CONFIGURATION\n");
+    let own = files.len();
+    files.push((STAND_IN.to_string(), text));
+    let (mut with, units, types) = front(files, options);
+    if with.has_errors() {
+        return;
+    }
+    let _ = generate(&mut with, &units, &types, options);
+    for d in with.diagnostics {
+        let value = matches!(d.code, Code::LiteralRange | Code::NotConstant);
+        if value && (d.span.file.0 as usize) < own && !report.diagnostics.contains(&d) {
+            report.diagnostics.push(d);
+        }
+    }
+    report.diagnostics.sort_by_key(|d| (d.span.file, d.span.start, d.span.end));
 }
 
 /// What `iecf build` makes: the C files (docs/c-output.md), with the
@@ -314,8 +386,31 @@ mod tests {
             report.to_short(),
             "main.st:3:16: error[E0020]: this constant expression is 60000, which INT does not hold\n"
         );
-        // Without one there is nothing to generate: checked only.
-        assert!(check([("main.st", main)], &Options::default()).diagnostics.is_empty());
+    }
+
+    #[test]
+    fn a_check_says_the_values_the_generator_refuses_without_a_configuration() {
+        // A lone PROGRAM, as one is while it is being written.
+        let main = "PROGRAM main\nVAR CONSTANT k : INT := DINT_TO_INT(70000); END_VAR\nVAR x : INT; END_VAR\nx := k;\nEND_PROGRAM\n";
+        let report = check([("main.st", main)], &Options::default());
+        assert_eq!(
+            report.to_short(),
+            "main.st:2:25: error[E0020]: this constant expression is 70000, which INT does not hold\n"
+        );
+        // A library: a FUNCTION_BLOCK nothing holds, in a namespace.
+        let lib = "NAMESPACE lib\nFUNCTION_BLOCK f\nVAR CONSTANT q : SINT := INT_TO_SINT(999); END_VAR\nVAR y : SINT; END_VAR\ny := q;\nEND_FUNCTION_BLOCK\nEND_NAMESPACE\n";
+        let report = check([("lib.st", lib)], &Options::default());
+        assert!(report.to_short().starts_with("lib.st:3:26: error[E0020]"), "{}", report.to_short());
+        // And nothing is made of what has no error: an ABSTRACT block
+        // cannot be held, an INTERFACE and a FUNCTION are not, and none
+        // of the stand-in's own names is said.
+        let fine = "FUNCTION_BLOCK ABSTRACT a\nMETHOD PUBLIC ABSTRACT m\nEND_METHOD\nEND_FUNCTION_BLOCK\n\
+                    INTERFACE i\nMETHOD m\nEND_METHOD\nEND_INTERFACE\n\
+                    FUNCTION g : INT\ng := 1;\nEND_FUNCTION\n\
+                    FUNCTION_BLOCK b\nVAR_IN_OUT r : INT; END_VAR\nVAR_INPUT n : INT; END_VAR\nr := n;\nEND_FUNCTION_BLOCK\n\
+                    PROGRAM p\nVAR at_q AT %Q* : BOOL; END_VAR\nVAR n : INT; END_VAR\nn := g();\nEND_PROGRAM\n";
+        let report = check([("fine.st", fine)], &Options::default());
+        assert!(report.diagnostics.is_empty(), "{}", report.to_short());
     }
 
     #[test]

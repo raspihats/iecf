@@ -864,6 +864,7 @@ impl<'a> Gen<'a> {
             rp: String,
         }
         let mut reads: Vec<TaskRead> = Vec::new();
+        let mut failed = false;
         for r in &config.resources {
             let rp = r.name.as_ref().map(|n| format!("{}__", n.text.to_ascii_uppercase())).unwrap_or_default();
             for t in &r.tasks {
@@ -891,7 +892,15 @@ impl<'a> Gen<'a> {
                         });
                     let r = self.program(pou, index as u16, kept);
                     self.const_ctx.pop();
-                    let (ty, code) = r?;
+                    // EACH PROGRAM IS READ, not the first that cannot be
+                    // written: its diagnostic is recorded, and the next
+                    // program's is wanted in the same run - a project
+                    // with a value out of range in each of five programs
+                    // took five builds to say so.
+                    let Ok((ty, code)) = r else {
+                        failed = true;
+                        continue;
+                    };
                     pou_types.push_str(&ty);
                     pou_code.push_str(&code);
                 }
@@ -924,6 +933,9 @@ impl<'a> Gen<'a> {
                 let own = format!("{rp}{}__", pc.name.text.to_ascii_uppercase());
                 instances.push(Instance { field, lv, kept, rp: own, pou: key, task, path, pre, post });
             }
+        }
+        if failed {
+            return Err(Skip);
         }
         if instances.iter().any(|i| i.task.is_none()) {
             tasks.push(("_default".into(), 0, i64::MAX));
