@@ -1,5 +1,6 @@
 [package]
 name = "iecf-codegen"
+description = "iecf's C generator: a checked IEC 61131-3 project as portable C99 with its symbol table"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

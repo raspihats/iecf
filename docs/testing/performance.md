@@ -367,6 +367,11 @@ benchmarks and the corpus, 168 programs - and on this PC (2026-11-29):
 | | before | after |
 |---|---|---|
 | 2,000 function blocks, each called once, `iecf check` | 28.2 s | 0.9 s |
+| one PROGRAM of 8,000 assignments, `iecf check` | 5.3 s | 0.16 s |
+
+The second was the range analysis: whether a local is one only its own
+POU's statements change was worked out again at each assignment to it,
+by reading the whole POU. Once for a POU and a name now.
 
 ## What made it faster
 

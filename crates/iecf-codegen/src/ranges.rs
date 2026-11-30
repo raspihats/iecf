@@ -80,9 +80,17 @@ impl Gen<'_> {
         if !(lv.strip_prefix("self->V_").is_some_and(plain) || lv.strip_prefix("V_").is_some_and(plain)) {
             return false;
         }
-        let Some(pou) = self.const_ctx.last().and_then(|k| self.pous.get(k.as_str())).copied() else {
+        let Some(key) = self.const_ctx.last() else { return false };
+        let Some(pou) = self.pous.get(key.as_str()).copied() else {
             return false;
         };
+        // Once for a POU and a name: every assignment to the name asked,
+        // and each answer read the whole POU - a body of eight thousand
+        // statements took six seconds, twenty thousand four minutes.
+        let asked = (key.clone(), name.to_ascii_uppercase());
+        if let Some(known) = self.plain_locals.borrow().get(&asked) {
+            return *known;
+        }
         let pou_ok = match pou.kind {
             PouKind::Program | PouKind::Function => true,
             PouKind::FunctionBlock => {
@@ -96,7 +104,9 @@ impl Gen<'_> {
                 && b.access.is_none()
                 && b.decls.iter().any(|d| d.location.is_none() && d.names.iter().any(|n| n.is(name)))
         });
-        pou_ok && declared && !pou_refs(pou, name)
+        let plain = pou_ok && declared && !pou_refs(pou, name);
+        self.plain_locals.borrow_mut().insert(asked, plain);
+        plain
     }
 
     /// What `target := value` will prove of the target, if anything: the

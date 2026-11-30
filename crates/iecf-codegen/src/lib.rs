@@ -406,6 +406,10 @@ pub(crate) struct Gen<'a> {
     /// The POU being written, innermost last: whose CONSTANT variables an
     /// initial value may name (consts.rs).
     pub(crate) const_ctx: Vec<String>,
+    /// `plain_local`'s answer by POU and name: the answer is of the whole
+    /// POU - its body read for a REF() of the name - and it is asked at
+    /// each assignment to the name.
+    pub(crate) plain_locals: std::cell::RefCell<HashMap<(String, String), bool>>,
     /// The FOR loops being written, innermost last, whose control
     /// variable is proven in a range (ranges.rs).
     pub(crate) for_ranges: Vec<ranges::ForRange>,
@@ -593,6 +597,7 @@ impl<'a> Gen<'a> {
             config_key: String::new(),
             config_pou: None,
             const_ctx: Vec::new(),
+            plain_locals: std::cell::RefCell::new(HashMap::new()),
             for_ranges: Vec::new(),
             no_chain: false,
             facts: Vec::new(),
