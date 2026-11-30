@@ -1268,7 +1268,15 @@ impl Parser<'_> {
         let init = if self.eat(TokenKind::Assign) { Some(self.decl_init()) } else { None };
         if !self.eat(TokenKind::Semi) {
             self.expected("';' after the declaration");
-            self.skip_until_semi_or(end);
+            // `y : INT z : INT;` - what follows is the next declaration,
+            // and skipping to its `;` took it too: `z` was then "not
+            // declared" at each of its uses, an error for every one of
+            // them beside the one that mattered.
+            let next_declaration = self.at(TokenKind::Ident)
+                && matches!(self.nth(1), TokenKind::Colon | TokenKind::Comma | TokenKind::Kw(Kw::At));
+            if !next_declaration {
+                self.skip_until_semi_or(end);
+            }
         }
         let fb_args = self.fb_args.take();
         Some(VarDecl { names, location, ty, edge, init, fb_args, span: self.span_from(start) })

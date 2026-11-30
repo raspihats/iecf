@@ -516,3 +516,16 @@ fn a_byte_order_mark_is_not_text() {
     // ...and only at the start: anywhere else it is a character with no place.
     assert_eq!(diags("PROGRAM p\n\u{FEFF}END_PROGRAM\n")[0], ("E0001", 2));
 }
+
+/// A declaration without its `;` is one error, and the declaration after
+/// it is still a declaration.
+#[test]
+fn a_missing_semicolon_does_not_take_the_next_declaration() {
+    let text = "PROGRAM p\nVAR\n  y : INT\n  z : INT;\n  w, v : BOOL;\nEND_VAR\nEND_PROGRAM\n";
+    let p = parse(FileId(0), text);
+    assert_eq!(p.diagnostics.len(), 1, "{:#?}", p.diagnostics);
+    let Some(Item::Pou(pou)) = p.unit.items.into_iter().next() else { panic!() };
+    let names: Vec<String> =
+        pou.var_blocks.iter().flat_map(|b| &b.decls).flat_map(|d| &d.names).map(|n| n.text.clone()).collect();
+    assert_eq!(names, ["y", "z", "w", "v"]);
+}

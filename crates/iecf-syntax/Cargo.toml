@@ -1,5 +1,6 @@
 [package]
 name = "iecf-syntax"
+description = "iecf's lexer and parser for IEC 61131-3 Structured Text and SFC"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
