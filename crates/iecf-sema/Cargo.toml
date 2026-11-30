@@ -1,5 +1,6 @@
 [package]
 name = "iecf-sema"
+description = "iecf's checker: IEC 61131-3 Ed.3 declarations, types and statements, with the extensions named"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

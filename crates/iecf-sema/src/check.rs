@@ -1723,7 +1723,26 @@ impl<'a> Checker<'a> {
                 if !known {
                     return Ty::Unknown;
                 }
-                Ty::Array { elem: Box::new(elem), dims: bounds }
+                let array = Ty::Array { elem: Box::new(elem), dims: bounds };
+                // A VARIABLE IS AT MOST 2 GiB. Each bound is within DINT,
+                // and nothing held their product: ARRAY[0..65535, 0..65535]
+                // OF BYTE was written as a loop to 4294967296 over a 32-bit
+                // counter, which never ends, and its size in the symbol
+                // table, a uint32_t, as 0. By the least the array can be -
+                // a structure or a block counted as one byte - so an array
+                // that is refused is too large whatever it holds.
+                let least = least_bytes(&array);
+                if report && least > i32::MAX as u128 {
+                    self.error(
+                        Code::OperandTypes,
+                        spec.span(),
+                        format!(
+                            "this array is {} or more: a variable is at most 2 GiB in iecf",
+                            if least >= 1 << 30 { format!("{} GiB", least >> 30) } else { format!("{least} bytes") }
+                        ),
+                    );
+                }
+                array
             }
             // A structure may reference its own type: a reference does not
             // contain what it references.
@@ -9600,6 +9619,21 @@ impl<'a> Checker<'a> {
                 self.error(Code::BadCall, span, format!("in-out '{}' of {key} must be {how}", p.name));
             }
         }
+    }
+}
+
+/// The least a value of `t` can take, in bytes: exact for an elementary
+/// type, a string and an array of those; 1 for anything else.
+fn least_bytes(t: &Ty) -> u128 {
+    match t {
+        Ty::Elem(e) => u128::from(e.bits().unwrap_or(8).div_ceil(8)),
+        Ty::Str { wide, len } => (u128::from(len.unwrap_or(1)) + 1) * if *wide { 2 } else { 1 },
+        Ty::Array { elem, dims } => dims
+            .iter()
+            .flatten()
+            .map(|(lo, hi)| u128::try_from(hi - lo + 1).unwrap_or(0))
+            .fold(least_bytes(elem), u128::saturating_mul),
+        _ => 1,
     }
 }
 

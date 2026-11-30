@@ -265,3 +265,34 @@ END_FUNCTION_BLOCK
         vec![("E0013", 7), ("E0013", 8), ("E0013", 9), ("E0014", 15), ("E0014", 16), ("E0014", 17)]
     );
 }
+
+/// Each bound is within DINT, and their product has a limit of its own:
+/// an array whose size no 32-bit counter or size holds was written as C
+/// that looped for ever, or said its size was 0.
+#[test]
+fn an_array_is_at_most_2_gib() {
+    let codes = |decl: &str| -> Vec<String> {
+        let text = format!("PROGRAM p VAR {decl}; END_VAR END_PROGRAM");
+        let parsed = iecf_syntax::parse(iecf_diagnostics::FileId(0), &text);
+        assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+        iecf_sema::check(&[&parsed.unit]).into_iter().map(|d| format!("{} {}", d.code.id(), d.message)).collect()
+    };
+    for too_large in [
+        "a : ARRAY[0..65535, 0..65535] OF BYTE",
+        "a : ARRAY[0..2147483647] OF LINT",
+        "a : ARRAY[0..65535, 0..65535, 0..65535, 0..65535] OF BOOL",
+        "a : ARRAY[0..65535] OF ARRAY[0..65535] OF INT",
+        "a : ARRAY[1..40000] OF STRING[65535]",
+    ] {
+        let found = codes(too_large);
+        assert!(found.iter().any(|d| d.contains("at most 2 GiB")), "{too_large}: {found:?}");
+    }
+    for fits in [
+        "a : ARRAY[0..65535] OF BYTE",
+        "a : ARRAY[0..1023, 0..1023] OF LREAL",
+        "a : ARRAY[-2147483648..-2147483000] OF DINT",
+        "a : ARRAY[1..1000] OF STRING[255]",
+    ] {
+        assert_eq!(codes(fits), Vec::<String>::new(), "{fits}");
+    }
+}

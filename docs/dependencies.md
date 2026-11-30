@@ -133,6 +133,16 @@ that answered nothing more until its page was loaded again. No program
 written by a person comes near it; one written by a program can split a
 long chain over a variable.
 
+## A variable is at most 2 GiB
+
+Ed.3 puts each array bound within what its implementer allows, and iecf
+within DINT; their product had no limit. An array whose least possible
+size - its element count times its element's, a structure or a block
+counted as one byte - is over 2,147,483,647 bytes is refused (E0014): the
+C written for one counted its elements in 32 bits and gave its size in
+32, so `ARRAY[0..65535, 0..65535] OF BYTE` was a loop that never ended and
+a size of 0. No controller holds one; the limit is what the C can say.
+
 ## SINGLE and an INTERVAL that is a variable (Ed.3 6.8.2)
 
 A TASK's SINGLE and INTERVAL are a Data_Source: a constant, a global or
