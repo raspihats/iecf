@@ -36,8 +36,9 @@ all = { level = "warn", priority = -1 }
 [profile.wasm]
 inherits = "release"
 # For size: the module holds the generator too (iecf-driver's check), so
-# the browser says what `iecf build` would - 1.55 MB, 517 KB gzipped,
-# where "s" gives 1.84 MB.
+# the browser says what `iecf build` would - 1.9 MB, about 630 KB
+# gzipped (docs/getting-started.md has the figure of the day; CI prints
+# it), and "s" gives a fifth more.
 opt-level = "z"
 lto = true
 codegen-units = 1

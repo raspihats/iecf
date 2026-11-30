@@ -1,5 +1,6 @@
 [package]
 name = "iecf-harness"
+description = "Runs iecf's C on its test programs, beside the reference compiler's"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

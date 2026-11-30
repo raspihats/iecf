@@ -1,5 +1,6 @@
 [package]
 name = "iecf-cli"
+description = "The iecf command: checks IEC 61131-3 Structured Text and SFC, and writes it as portable C"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
