@@ -1,5 +1,7 @@
 # iecf - the IEC Forge
 
+**Continuing this work?** `HANDOFF.md` is where it stands, how work is done here, and what is open.
+
 An IEC 61131-3 compiler, written in Rust, that translates Structured
 Text and SFC into portable C, with a symbol table and diagnostics you
 can read. It follows Ed.3 (2013); Ed.4 (2025) is to come. The compiler
